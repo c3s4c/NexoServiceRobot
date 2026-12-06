@@ -1,0 +1,21 @@
+name: Keep Alive
+
+on:
+  schedule:
+    # هر ۵ دقیقه (گیت‌هاب ممکن است با تأخیر اجرا کند)
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render health endpoint
+        env:
+          RENDER_URL: ${{ vars.RENDER_URL }}
+        run: |
+          if [ -z "$RENDER_URL" ]; then
+            echo "RENDER_URL تنظیم نشده است؛ در Settings → Variables یک متغیر به نام RENDER_URL با آدرس سرویس بسازید."
+            exit 0
+          fi
+          curl -fsS --max-time 25 --retry 2 "$RENDER_URL/health" || echo "ping failed (سرویس در حال بیدار شدن است)"
