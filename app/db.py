@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -195,21 +196,40 @@ def _get_pool() -> asyncpg.Pool:
     return pool
 
 
+# خطاهایی که معمولاً با قطع اتصال استراحت‌پذیر Neon رخ می‌دهند
+_CONN_ERRORS = (
+    asyncpg.exceptions.ConnectionDoesNotExistError,
+    asyncpg.exceptions.InterfaceError,
+    ConnectionError,
+    OSError,
+)
+
+
+async def _call(method: str, query: str, *args: Any) -> Any:
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            async with _get_pool().acquire() as con:
+                return await getattr(con, method)(query, *args)
+        except _CONN_ERRORS as exc:
+            last_exc = exc
+            if attempt == 0:
+                log.warning("اتصال دیتابیس قطع شد؛ تلاش دوباره… (%s)", exc)
+                await asyncio.sleep(0.5)
+    raise last_exc  # type: ignore[misc]
+
+
 async def fetch(query: str, *args: Any) -> list[asyncpg.Record]:
-    async with _get_pool().acquire() as con:
-        return await con.fetch(query, *args)
+    return await _call("fetch", query, *args)
 
 
 async def fetchrow(query: str, *args: Any) -> asyncpg.Record | None:
-    async with _get_pool().acquire() as con:
-        return await con.fetchrow(query, *args)
+    return await _call("fetchrow", query, *args)
 
 
 async def fetchval(query: str, *args: Any) -> Any:
-    async with _get_pool().acquire() as con:
-        return await con.fetchval(query, *args)
+    return await _call("fetchval", query, *args)
 
 
 async def execute(query: str, *args: Any) -> str:
-    async with _get_pool().acquire() as con:
-        return await con.execute(query, *args)
+    return await _call("execute", query, *args)
